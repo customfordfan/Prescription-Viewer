@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prescription Map Viewer</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; color: #1d1d1f; }
+  body { display: flex; }
+  #side { width: 350px; min-width: 350px; height: 100%; overflow-y: auto; padding: 14px; background: #f5f5f2; border-right: 1px solid #ddd; display: flex; flex-direction: column; gap: 12px; }
+  #map { flex: 1; height: 100%; }
+  h1 { font-size: 17px; margin: 0; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #555; margin: 0 0 6px; }
+  .box { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px; }
+  .drop { border: 2px dashed #8aa; border-radius: 8px; padding: 14px; text-align: center; background: #fff; }
+  .drop.over { background: #eef8ee; border-color: #367c2b; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #555; margin: 8px 0 4px; }
+  label.inline { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-weight: 500; color: #222; font-size: 13px; }
+  input[type=text], select { width: 100%; padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; font-size: 13px; background: #fff; }
+  input[type=range] { width: 100%; }
+  input[type=checkbox] { margin: 0; width: auto; }
+  button { padding: 8px 12px; border: 0; border-radius: 6px; background: #367c2b; color: #fff; font-weight: 600; cursor: pointer; width: 100%; margin-top: 6px; }
+  button.secondary { background: #e3e3e0; color: #222; }
+  button.mini { width: auto; padding: 2px 7px; margin: 0; background: #e3e3e0; color: #222; font-size: 12px; }
+  button.mini.danger { background: #f3d6d6; color: #8a1020; }
+  .muted { color: #666; font-size: 12px; line-height: 1.4; }
+  #status { font-size: 13px; padding: 8px 10px; border-radius: 6px; background: #eef4ff; color: #1d3b6e; display: none; white-space: pre-line; }
+  #status.err { background: #fdecec; color: #8a1020; }
+  #status.warn { background: #fff7e0; color: #6b4d00; }
+  #layers { display: flex; flex-direction: column; gap: 10px; }
+  .layer { background: #fff; border: 1px solid #ccc; border-left: 5px solid #367c2b; border-radius: 8px; padding: 10px; }
+  .layer.boundary { border-left-color: #ffd60a; }
+  .layer .head { display: flex; align-items: center; gap: 6px; }
+  .layer .lname { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer .ctl { display: flex; gap: 4px; }
+  .legend { margin-top: 8px; border: 1px solid #ddd; border-radius: 6px; padding: 6px 8px; background: #fbfbfb; }
+  .lrow { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 2px 0; }
+  .sw { width: 22px; height: 14px; border: 1px solid #555; border-radius: 2px; flex-shrink: 0; }
+  .lt { flex: 1; font-variant-numeric: tabular-nums; }
+  .lc { color: #666; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .fvals { max-height: 150px; overflow: auto; border: 1px solid #eee; border-radius: 6px; padding: 4px 6px; margin-top: 4px; }
+  .sum { font-size: 12px; color: #444; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .info-table { border-collapse: collapse; font-size: 12px; max-height: 260px; overflow: auto; display: block; }
+  .info-table td { padding: 2px 10px 2px 0; vertical-align: top; }
+  .info-table td:first-child { color: #555; font-weight: 600; }
+  .info-table tr.rate td { color: #b00020; }
+  .info-table .lyr { font-weight: 700; padding-bottom: 4px; }
+  .val-label span { display: inline-block; transform: translate(-50%, -50%); font: 600 11px system-ui, sans-serif; color: #111; white-space: nowrap; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; pointer-events: none; }
+  .leaflet-container { background: #fff; }
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#367c2b">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+
+<div id="side">
+  <h1>Prescription Map Viewer</h1>
+
+  <div class="box">
+    <div class="drop" id="drop">
+      <b>Drop your files here</b><br>
+      <span class="muted">All the .shp / .dbf / .shx / .prj files, or a .zip export. Several prescriptions and boundaries can go in at once.</span><br>
+      <button class="secondary" id="pick" style="width:auto;margin-top:8px">Choose files…</button>
+      <input type="file" id="files" multiple hidden accept=".shp,.shx,.dbf,.prj,.cpg,.zip">
+    </div>
+  </div>
+
+  <div class="box">
+    <label for="basemap">Background map</label>
+    <select id="basemap">
+      <option value="satellite" selected>Satellite</option>
+      <option value="street">Street</option>
+      <option value="none">White (no imagery)</option>
+    </select>
+    <button id="fitAll" class="secondary">Fit view to all visible layers</button>
+  </div>
+
+  <div id="status"></div>
+
+  <div>
+    <h2>Layers (top of list is drawn on top)</h2>
+    <div id="layers"><div class="muted">No layers loaded yet.</div></div>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<script>
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STOPS = ['#2c7bb6', '#abd9e9', '#ffffbf', '#fdae61', '#d7191c']; // blue (low) -> red (high)
+const LABEL_ZOOM = 15;
+
+function setStatus(msg, kind) {
+  const el = $('status');
+  el.textContent = msg;
+  el.className = kind || '';
+  el.style.display = msg ? 'block' : 'none';
+}
+function toNum(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  return isFinite(n) ? n : null;
+}
+function fmt(n) {
+  if (n === null || !isFinite(n)) return '–';
+  return Math.abs(n) >= 100 ? n.toFixed(1) : n.toFixed(2);
+}
+function rampColor(t) {
+  t = Math.max(0, Math.min(1, t));
+  const pos = t * (STOPS.length - 1);
+  const i = Math.min(Math.floor(pos), STOPS.length - 2);
+  const f = pos - i;
+  const hexToRgb = h => [1, 3, 5].map(k => parseInt(h.substr(k, 2), 16));
+  const A = hexToRgb(STOPS[i]), B = hexToRgb(STOPS[i + 1]);
+  return '#' + A.map((v, k) => Math.round(v + (B[k] - v) * f).toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- SHP parser (Point, MultiPoint, PolyLine, Polygon; Z/M variants) ----------
+function ringArea(r) {
+  let a = 0;
+  for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1];
+  return a / 2;
+}
+// Shapefile spec: outer rings are clockwise, holes counter-clockwise.
+function groupRings(rings) {
+  const polys = [];
+  for (const r of rings) {
+    if (ringArea(r) < 0 || polys.length === 0) polys.push([r]);
+    else polys[polys.length - 1].push(r);
+  }
+  return polys;
+}
+function parseShp(buf) {
+  const dv = new DataView(buf);
+  if (dv.getInt32(0, false) !== 9994) throw new Error('not a valid .shp file');
+  const total = Math.min(dv.getInt32(24, false) * 2, buf.byteLength);
+  const out = [];
+  let off = 100;
+  while (off + 8 <= total) {
+    const clen = dv.getInt32(off + 4, false) * 2;
+    const c = off + 8;
+    const type = dv.getInt32(c, true) % 10;
+    let g = null;
+    if (type === 1) {
+      g = { kind: 'point', coords: [[dv.getFloat64(c + 4, true), dv.getFloat64(c + 12, true)]] };
+    } else if (type === 8) {
+      const n = dv.getInt32(c + 36, true);
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const p = c + 40 + i * 16;
+        pts.push([dv.getFloat64(p, true), dv.getFloat64(p + 8, true)]);
+      }
+      g = { kind: 'point', coords: pts };
+    } else if (type === 3 || type === 5) {
+      const np = dv.getInt32(c + 36, true);
+      const npts = dv.getInt32(c + 40, true);
+      const starts = [];
+      for (let i = 0; i < np; i++) starts.push(dv.getInt32(c + 44 + i * 4, true));
+      const pBase = c + 44 + np * 4;
+      const rings = [];
+      for (let i = 0; i < np; i++) {
+        const s = starts[i], e = i + 1 < np ? starts[i + 1] : npts;
+        const ring = [];
+        for (let j = s; j < e; j++) {
+          const p = pBase + j * 16;
+          ring.push([dv.getFloat64(p, true), dv.getFloat64(p + 8, true)]);
+        }
+        rings.push(ring);
+      }
+      g = type === 3 ? { kind: 'line', coords: rings } : { kind: 'poly', coords: groupRings(rings) };
+    }
+    out.push(g); // null for null shapes
+    off = c + clen;
+  }
+  return out;
+}
+
+// ---------- DBF parser (dBASE III/IV) ----------
+function parseDbf(buf) {
+  const dv = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  const nRec = dv.getUint32(4, true);
+  const hdrLen = dv.getUint16(8, true);
+  const recLen = dv.getUint16(10, true);
+  const fields = [];
+  let p = 32;
+  while (p < hdrLen - 1 && bytes[p] !== 0x0D) {
+    let name = '';
+    for (let i = 0; i < 11 && bytes[p + i]; i++) name += String.fromCharCode(bytes[p + i]);
+    // dBASE truncates names to 10 chars, so duplicates can occur; keep each one separately
+    const orig = name;
+    let k = 2;
+    while (fields.some(f => f.name === name)) name = orig.slice(0, 9) + '_' + (k++);
+    fields.push({ name, len: bytes[p + 16] });
+    p += 32;
+  }
+  const dec = new TextDecoder('windows-1252');
+  const rows = [];
+  for (let r = 0; r < nRec; r++) {
+    const base = hdrLen + r * recLen;
+    if (base + recLen > buf.byteLength) break;
+    const row = {};
+    let fp = base + 1; // byte 0 is the deletion flag
+    for (const f of fields) {
+      row[f.name] = dec.decode(bytes.subarray(fp, fp + f.len)).trim();
+      fp += f.len;
+    }
+    rows.push(row);
+  }
+  return { fields: fields.map(f => f.name), rows };
+}
+
+function forEachPt(g, fn) {
+  if (g.kind === 'point') g.coords.forEach(fn);
+  else if (g.kind === 'line') g.coords.forEach(l => l.forEach(fn));
+  else g.coords.forEach(poly => poly.forEach(ring => ring.forEach(fn)));
+}
+function ringCentroid(ring) {
+  const closed = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
+  const m = closed ? ring.length - 1 : ring.length;
+  let sx = 0, sy = 0;
+  for (let i = 0; i < m; i++) { sx += ring[i][0]; sy += ring[i][1]; }
+  return m ? [sy / m, sx / m] : null;
+}
+function lineMidpoint(line) {
+  const p = line[Math.floor(line.length / 2)];
+  return p ? [p[1], p[0]] : null;
+}
+
+// Candidate filter fields: 2–20 distinct values (e.g. target type "S")
+function filterCandidates(rows, fields) {
+  const out = {};
+  for (const f of fields) {
+    const counts = new Map();
+    for (const r of rows) {
+      const v = r[f];
+      if (v === '') continue;
+      counts.set(v, (counts.get(v) || 0) + 1);
+      if (counts.size > 20) break;
+    }
+    if (counts.size >= 2 && counts.size <= 20) {
+      out[f] = [...counts.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, { numeric: true }));
+    }
+  }
+  return out;
+}
+
+// ---------- map setup (Leaflet, free tiles, no API key) ----------
+const map = L.map('map').setView([20, -100], 4);
+map.createPane('valuePane');
+map.getPane('valuePane').style.zIndex = 650;
+
+const BASEMAPS = {
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics'
+  }),
+  street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }),
+  none: L.layerGroup()
+};
+let currentBase = null;
+let currentName = null;
+function setBasemap(name) {
+  if (currentBase) map.removeLayer(currentBase);
+  currentBase = BASEMAPS[name];
+  currentName = name;
+  currentBase.addTo(map);
+  currentBase.bringToBack();
+}
+setBasemap('satellite');
+$('basemap').addEventListener('change', e => { setBasemap(e.target.value); fellBack = false; });
+// Satellite is the default. If imagery does not load, switch to a white background.
+let imageryOk = false, fellBack = false;
+function fallBackToWhite() {
+  if (fellBack || imageryOk || currentName === 'none') return;
+  fellBack = true;
+  setBasemap('none');
+  $('basemap').value = 'none';
+  setStatus('Background imagery did not load (blocked or offline), so the map is on a white background. Your shapes are still drawn. Choose Satellite to try again.', 'warn');
+}
+Object.values(BASEMAPS).forEach(t => {
+  t.on('tileload', () => { imageryOk = true; });
+  t.on('tileerror', fallBackToWhite);
+});
+setTimeout(fallBackToWhite, 8000); // no tile at all after 8 s counts as a failure
+
+// ---------- layers ----------
+// layers[0] is the bottom of the stack; the last one is on top
+let layers = [];
+let layerSeq = 0;
+
+function suffixOf(layer) { return layer.unit ? ' ' + layer.unit : ''; }
+
+// Draws the outline of a field boundary, or one prescription's zones
+function styleFor(fill, op, boundary) {
+  if (boundary) return {
+    poly: { color: '#ffd60a', weight: 2.5, opacity: 1, fill: false },
+    line: { color: '#ffd60a', weight: 2.5, opacity: 1 },
+    point: { radius: 5, color: '#ffd60a', weight: 2, fill: false }
+  };
+  return {
+    poly: { color: '#222', weight: 0.5, opacity: 0.6, fillColor: fill, fillOpacity: op },
+    line: { color: fill, weight: 5, opacity: op },
+    point: { radius: 6, color: '#222', weight: 0.5, fillColor: fill, fillOpacity: op }
+  };
+}
+
+function addGeometry(layer, f, style, onClick, labelText) {
+  const g = f.g;
+  const addLabel = ll => {
+    if (!labelText || !ll) return;
+    L.marker(ll, {
+      pane: 'valuePane', interactive: false, keyboard: false,
+      icon: L.divIcon({ className: '', html: `<span class="val-label"><span>${labelText}</span></span>`, iconSize: null })
+    }).addTo(layer.labels);
+  };
+  if (g.kind === 'poly') {
+    for (const poly of g.coords) {
+      // Leaflet treats the 2nd+ rings of a polygon as holes
+      L.polygon(poly.map(r => r.map(([x, y]) => [y, x])), style.poly).on('click', onClick).addTo(layer.group);
+    }
+    addLabel(ringCentroid(g.coords[0][0]));
+  } else if (g.kind === 'line') {
+    for (const line of g.coords) {
+      L.polyline(line.map(([x, y]) => [y, x]), style.line).on('click', onClick).addTo(layer.group);
+    }
+    addLabel(lineMidpoint(g.coords[0]));
+  } else {
+    for (const [x, y] of g.coords) {
+      L.circleMarker([y, x], style.point).on('click', onClick).addTo(layer.group);
+      addLabel([y, x]);
+    }
+  }
+}
+
+function popupFor(layer, f, field, suffix) {
+  return e => {
+    const rows = layer.fields.map(k => {
+      const isRate = k === field;
+      const val = esc(f.props[k] ?? '') + (isRate ? esc(suffix) : '');
+      return `<tr class="${isRate ? 'rate' : ''}"><td>${esc(k)}</td><td>${val}</td></tr>`;
+    }).join('');
+    L.popup({ maxHeight: 280 })
+      .setLatLng(e.latlng)
+      .setContent(`<div class="lyr">${esc(layer.name)}</div><table class="info-table">${rows}</table>`)
+      .openOn(map);
+    L.DomEvent.stopPropagation(e);
+  };
+}
+
+function drawLayer(layer) {
+  layer.group.clearLayers();
+  layer.labels.clearLayers();
+
+  if (layer.isBoundary) {
+    for (const f of layer.feats) addGeometry(layer, f, styleFor(null, 0, true), () => {}, null);
+    updateCard(layer);
+    return;
+  }
+
+  const field = layer.field;
+  const suffix = suffixOf(layer);
+  const op = layer.opacity;
+
+  // Stats and colour classes use ALL features, so the legend matches the full prescription
+  const vals = layer.feats.map(f => toNum(f.props[field])).filter(v => v !== null);
+  const min = vals.length ? Math.min(...vals) : 0;
+  const max = vals.length ? Math.max(...vals) : 0;
+  const sum = vals.reduce((a, b) => a + b, 0);
+  Object.assign(layer, { min, max, sum, n: vals.length });
+
+  const uniq = [...new Set(vals.map(v => Math.round(v * 10000) / 10000))].sort((a, b) => a - b);
+  const discrete = uniq.length <= 10;
+  let classes;
+  let step = 1;
+  if (discrete) {
+    classes = uniq.map(v => ({ lo: v, hi: v, count: 0 }));
+  } else {
+    step = (max - min) / 6 || 1;
+    classes = Array.from({ length: 6 }, (_, i) => ({ lo: min + i * step, hi: i === 5 ? max : min + (i + 1) * step, count: 0 }));
+  }
+  classes.forEach((c, i) => { c.color = rampColor(classes.length > 1 ? i / (classes.length - 1) : 0.5); });
+
+  for (const f of layer.feats) {
+    const v = toNum(f.props[field]);
+    if (v === null) { f.cls = -1; continue; }
+    const key = Math.round(v * 10000) / 10000;
+    f.cls = discrete ? uniq.indexOf(key) : Math.min(classes.length - 1, Math.max(0, Math.floor((v - min) / step)));
+    classes[f.cls].count++;
+  }
+  layer.classes = classes;
+
+  // Draw only features that pass the value filter (e.g. target type = S)
+  const ff = layer.filterField;
+  for (const f of layer.feats) {
+    if (ff && layer.hidden.has(String(f.props[ff] ?? ''))) continue;
+    const v = toNum(f.props[field]);
+    const color = f.cls >= 0 ? classes[f.cls].color : '#9e9e9e';
+    const label = v === null ? null : esc(fmt(v) + suffix);
+    addGeometry(layer, f, styleFor(color, op, false), popupFor(layer, f, field, suffix), label);
+  }
+  updateCard(layer);
+}
+
+// Put every layer on the map in stacking order; show labels only when zoomed in
+function restack() {
+  for (const l of layers) { map.removeLayer(l.group); map.removeLayer(l.labels); }
+  for (const l of layers) if (l.visible) l.group.addTo(map);
+  const labelsOn = map.getZoom() >= LABEL_ZOOM;
+  for (const l of layers) if (l.visible && l.showLabels && labelsOn) l.labels.addTo(map);
+}
+map.on('zoomend', restack);
+
+function fitAll() {
+  map.invalidateSize();
+  const vis = layers.filter(l => l.visible);
+  if (!vis.length) return;
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const l of vis) {
+    b[0] = Math.min(b[0], l.bbox[0]); b[1] = Math.min(b[1], l.bbox[1]);
+    b[2] = Math.max(b[2], l.bbox[2]); b[3] = Math.max(b[3], l.bbox[3]);
+  }
+  if (b[0] === b[2] && b[1] === b[3]) map.setView([b[1], b[0]], 18);
+  else map.fitBounds([[b[1], b[0]], [b[3], b[2]]], { padding: [20, 20] });
+}
+$('fitAll').addEventListener('click', fitAll);
+
+// ---------- layer cards (sidebar) ----------
+function buildCard(layer) {
+  const el = document.createElement('div');
+  el.className = 'layer' + (layer.isBoundary ? ' boundary' : '');
+  const kindLine = `${layer.kind} · ${layer.feats.length} ${layer.isBoundary ? 'shapes' : 'zones'}`;
+
+  if (layer.isBoundary) {
+    el.innerHTML = `
+      <div class="head">
+        <input type="checkbox" class="vis" checked title="Show / hide">
+        <span class="lname" title="${esc(layer.name)}">${esc(layer.name)}</span>
+        <span class="ctl">
+          <button class="mini up" title="Move up">▲</button>
+          <button class="mini down" title="Move down">▼</button>
+          <button class="mini danger rm" title="Remove">✕</button>
+        </span>
+      </div>
+      <div class="muted">${kindLine} · boundary outline</div>`;
+  } else {
+    const opts = layer.numeric.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    const filterOpts = Object.keys(layer.filterOpts).map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('');
+    el.innerHTML = `
+      <div class="head">
+        <input type="checkbox" class="vis" checked title="Show / hide">
+        <span class="lname" title="${esc(layer.name)}">${esc(layer.name)}</span>
+        <span class="ctl">
+          <button class="mini up" title="Move up">▲</button>
+          <button class="mini down" title="Move down">▼</button>
+          <button class="mini danger rm" title="Remove">✕</button>
+        </span>
+      </div>
+      <div class="muted">${kindLine}</div>
+      <label>Colour by field</label>
+      <select class="field">${opts}</select>
+      <label>Unit (optional)</label>
+      <input type="text" class="unit" placeholder="e.g. lb/ac, kg/ha" value="${esc(layer.unit)}">
+      <label>Filter by field</label>
+      <select class="ffield"><option value="">(none)</option>${filterOpts}</select>
+      <div class="fvals"></div>
+      <label>Opacity <span class="opv">${Math.round(layer.opacity * 100)}%</span></label>
+      <input type="range" class="op" min="10" max="100" value="${Math.round(layer.opacity * 100)}">
+      <label class="inline"><input type="checkbox" class="lab"> Show value on each zone</label>
+      <div class="legend"></div>
+      <div class="sum"></div>`;
+  }
+  layer.card = el;
+
+  el.querySelector('.vis').addEventListener('change', e => { layer.visible = e.target.checked; restack(); });
+  el.querySelector('.up').addEventListener('click', () => moveLayer(layer, +1));
+  el.querySelector('.down').addEventListener('click', () => moveLayer(layer, -1));
+  el.querySelector('.rm').addEventListener('click', () => removeLayer(layer));
+
+  if (!layer.isBoundary) {
+    el.querySelector('.field').value = layer.field;
+    el.querySelector('.field').addEventListener('change', e => { layer.field = e.target.value; drawLayer(layer); });
+    el.querySelector('.unit').addEventListener('input', e => { layer.unit = e.target.value.trim(); drawLayer(layer); });
+    el.querySelector('.ffield').addEventListener('change', e => {
+      layer.filterField = e.target.value;
+      layer.hidden = new Set();
+      renderFilterValues(layer);
+      drawLayer(layer);
+    });
+    el.querySelector('.fvals').addEventListener('change', e => {
+      const v = e.target.dataset.v;
+      if (v === undefined) return;
+      if (e.target.checked) layer.hidden.delete(v); else layer.hidden.add(v);
+      drawLayer(layer);
+    });
+    el.querySelector('.op').addEventListener('input', e => {
+      layer.opacity = e.target.value / 100;
+      el.querySelector('.opv').textContent = e.target.value + '%';
+      drawLayer(layer);
+    });
+    el.querySelector('.lab').addEventListener('change', e => { layer.showLabels = e.target.checked; restack(); });
+  }
+}
+
+function renderFilterValues(layer) {
+  const box = layer.card.querySelector('.fvals');
+  if (!layer.filterField) { box.innerHTML = ''; return; }
+  box.innerHTML = layer.filterOpts[layer.filterField].map(([v, count]) =>
+    `<label class="inline"><input type="checkbox" data-v="${esc(v)}" ${layer.hidden.has(v) ? '' : 'checked'}> ${esc(v || '(blank)')} <span class="muted">(${count})</span></label>`
+  ).join('');
+}
+
+function updateCard(layer) {
+  const el = layer.card;
+  if (!el || layer.isBoundary) return;
+  const suffix = suffixOf(layer);
+  el.querySelector('.legend').innerHTML = (layer.classes || []).map(c => {
+    const label = c.lo === c.hi ? fmt(c.lo) + suffix : `${fmt(c.lo)} – ${fmt(c.hi)}${suffix}`;
+    return `<div class="lrow"><span class="sw" style="background:${c.color}"></span><span class="lt">${esc(label)}</span><span class="lc">${c.count}</span></div>`;
+  }).join('') || '<div class="muted">No values in this field.</div>';
+  const shown = layer.n ? `Min ${fmt(layer.min)}  ·  Avg ${fmt(layer.sum / layer.n)}  ·  Max ${fmt(layer.max)}${suffix}` : '';
+  const missing = layer.feats.length - layer.n;
+  el.querySelector('.sum').textContent = shown + (missing ? `  (${missing} zones without value)` : '');
+}
+
+function renderOrder() {
+  const c = $('layers');
+  if (!layers.length) { c.innerHTML = '<div class="muted">No layers loaded yet.</div>'; return; }
+  c.innerHTML = '';
+  [...layers].reverse().forEach(l => c.appendChild(l.card));
+}
+function moveLayer(layer, dir) {
+  const i = layers.indexOf(layer);
+  const j = i + dir;
+  if (j < 0 || j >= layers.length) return;
+  [layers[i], layers[j]] = [layers[j], layers[i]];
+  renderOrder();
+  restack();
+}
+function removeLayer(layer) {
+  map.removeLayer(layer.group);
+  map.removeLayer(layer.labels);
+  layers = layers.filter(l => l !== layer);
+  renderOrder();
+  restack();
+}
+
+// ---------- reading files (loose files or zip exports) ----------
+async function ingest(fileList) {
+  const groups = new Map();
+  const add = (src, path, ext, getBuf) => {
+    const stem = path.replace(/\.[^.]+$/, '');
+    const key = src + '::' + stem;
+    if (!groups.has(key)) groups.set(key, { name: stem.split('/').pop(), parts: {} });
+    groups.get(key).parts[ext] = getBuf;
+  };
+
+  for (const f of fileList) {
+    if (/\.zip$/i.test(f.name)) {
+      const zip = await JSZip.loadAsync(f);
+      for (const [path, entry] of Object.entries(zip.files)) {
+        if (entry.dir || path.includes('__MACOSX')) continue;
+        const m = path.match(/\.([^./]+)$/);
+        if (!m) continue;
+        const ext = m[1].toLowerCase();
+        if (['shp', 'shx', 'dbf', 'prj', 'cpg'].includes(ext)) add(f.name, path, ext, () => entry.async('arraybuffer'));
+      }
+    } else {
+      const m = f.name.match(/\.([^.]+)$/);
+      if (!m) continue;
+      const ext = m[1].toLowerCase();
+      if (['shp', 'shx', 'dbf', 'prj', 'cpg'].includes(ext)) add('', f.name, ext, () => f.arrayBuffer());
+    }
+  }
+
+  const loaded = [], problems = [];
+  for (const g of groups.values()) {
+    if (!g.parts.shp) continue; // lone .dbf/.prj with no geometry: nothing to draw
+    if (!g.parts.dbf) { problems.push(`${g.name}: missing .dbf`); continue; }
+    try {
+      const layer = await loadLayer(g.name, g.parts);
+      loaded.push(layer.name);
+      if (layer.isBoundary) layers.unshift(layer); else layers.push(layer);
+      buildCard(layer);
+      drawLayer(layer);
+    } catch (err) {
+      problems.push(`${g.name}: ${err.message}`);
+    }
+  }
+  renderOrder();
+  restack();
+  if (loaded.length) fitAll();
+
+  let msg = loaded.length
+    ? `Loaded ${loaded.length} layer(s): ${loaded.join(', ')}.`
+    : 'No complete shapefile sets found. Each layer needs a .shp and a .dbf.';
+  if (problems.length) msg += '\n' + problems.join('\n');
+  setStatus(msg, loaded.length ? (problems.length ? 'warn' : '') : 'err');
+}
+
+async function loadLayer(name, parts) {
+  const [shpBuf, dbfBuf] = await Promise.all([parts.shp(), parts.dbf()]);
+  const geoms = parseShp(shpBuf);
+  const dbf = parseDbf(dbfBuf);
+
+  const feats = [];
+  const bbox = [Infinity, Infinity, -Infinity, -Infinity];
+  geoms.forEach((g, i) => {
+    if (!g) return;
+    feats.push({ g, props: dbf.rows[i] || {}, cls: -1 });
+    forEachPt(g, ([x, y]) => {
+      if (x < bbox[0]) bbox[0] = x;
+      if (y < bbox[1]) bbox[1] = y;
+      if (x > bbox[2]) bbox[2] = x;
+      if (y > bbox[3]) bbox[3] = y;
+    });
+  });
+  if (feats.length === 0) throw new Error('no mapped shapes in this file');
+
+  // Coordinate check: if a .prj is present, read it; otherwise check the numbers
+  const prjText = parts.prj ? await parts.prj().then(b => new TextDecoder().decode(b)) : '';
+  const projected = /PROJCS/i.test(prjText) ||
+    Math.abs(bbox[0]) > 180 || Math.abs(bbox[2]) > 180 || Math.abs(bbox[1]) > 90 || Math.abs(bbox[3]) > 90;
+  if (projected) throw new Error('coordinates are projected (e.g. UTM), not lat/long. Re-export from your software as WGS84 lat/long.');
+
+  const numeric = dbf.fields.filter(n => {
+    let any = false;
+    for (const row of dbf.rows) {
+      const v = row[n];
+      if (v === '' || v === undefined) continue;
+      any = true;
+      if (!isFinite(Number(v))) return false;
+    }
+    return any;
+  });
+
+  const kind = feats[0].g.kind === 'point' ? 'Points' : feats[0].g.kind === 'line' ? 'Lines' : 'Polygons';
+  layerSeq++;
+  return {
+    id: layerSeq,
+    name,
+    kind,
+    feats,
+    fields: dbf.fields,
+    numeric,
+    isBoundary: numeric.length === 0,   // no numeric field = just a field boundary outline
+    filterOpts: filterCandidates(dbf.rows, dbf.fields),
+    filterField: '',
+    hidden: new Set(),
+    bbox,
+    field: numeric.find(n => /rate/i.test(n)) ||
+           numeric.find(n => !/^obj/i.test(n) && new Set(dbf.rows.map(r => r[n])).size > 1) ||
+           numeric[0],
+    unit: '',
+    opacity: 0.65,
+    visible: true,
+    showLabels: false,
+    classes: [],
+    min: 0, max: 0, sum: 0, n: 0,
+    group: L.layerGroup(),
+    labels: L.layerGroup(),
+    card: null
+  };
+}
+
+// ---------- drop zone and file picker ----------
+const drop = $('drop');
+$('pick').addEventListener('click', () => $('files').click());
+$('files').addEventListener('change', e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (files.length) ingest(files);
+});
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { e.stopPropagation(); const files = [...e.dataTransfer.files]; if (files.length) ingest(files); });
+// Also accept drops anywhere on the page
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); const files = [...e.dataTransfer.files]; if (files.length) ingest(files); });
+</script>
+<script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(console.error));</script>
+</body>
+</html>
